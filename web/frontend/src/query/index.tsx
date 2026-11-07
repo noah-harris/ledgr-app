@@ -18,5 +18,6 @@ export const queryKeys = {
   accountSubtypes: ["accountSubtypes"],
   organizations: ["organizations"],
   currencies: ["currencies"],
+  mccs: ["mccs"],
   transactionTypes: ["transactionTypes"],
 } as const;

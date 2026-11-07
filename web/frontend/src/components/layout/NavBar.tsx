@@ -18,6 +18,15 @@ const links: NavLink[] = [
       { to: "/statement/loader", label: "Statement Loader…" }
     ]
   },
+  {
+    // There's no payee list page yet, so the tab itself opens the first option
+    to: "/organization/create",
+    label: "Payee",
+    children: [
+      { to: "/organization/create", label: "Create Organization…" },
+      { to: "/contact/create", label: "Create Contact…" },
+    ]
+  },
   { 
     to: "/documents", 
     label: "Documents",

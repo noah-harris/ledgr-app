@@ -1,4 +1,5 @@
 from ._imports import *
+from sqlalchemy import text
 
 @app.get("/account", status_code=200, response_model=AccountView)
 @catch("Failed to get account")
@@ -47,26 +48,29 @@ def create_account(body:AccountBody, current_user:Users=Depends(get_current_user
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "That image isn't allowed as an account image")
 
     id_account = uuid4()
+    parameters = {
+        "idUsers": current_user.idUsers,
+        "idAccount": id_account,
+        "idAccountSubType": body.idAccountSubType,
+        "idOrganization": body.idOrganization,
+        "idCurrency": body.idCurrency,
+        "idImage": body.idImage,
+        "AccountName": name,
+        "StartDate": datetime.combine(body.StartDate, datetime.min.time()),
+        "EndDate": OPEN_ACCOUNT_END,
+        "LoginPage": (body.LoginPage or "").strip() or None,
+    }
     try:
-        exec(
-            statement="""
+        # Every account is also a payee (for transfers), so both rows go in together
+        with get_connection("ldr") as conn:
+            conn.execute(text("""
                 INSERT INTO [usr].[Account] ([idUsers], [idAccount], [idAccountSubType], [idOrganization], [idCurrency], [idImage], [AccountName], [StartDate], [EndDate], [LoginPage])
                 VALUES (:idUsers, :idAccount, :idAccountSubType, :idOrganization, :idCurrency, :idImage, :AccountName, :StartDate, :EndDate, :LoginPage)
-            """,
-            database="ldr",
-            parameters={
-                "idUsers": current_user.idUsers,
-                "idAccount": id_account,
-                "idAccountSubType": body.idAccountSubType,
-                "idOrganization": body.idOrganization,
-                "idCurrency": body.idCurrency,
-                "idImage": body.idImage,
-                "AccountName": name,
-                "StartDate": datetime.combine(body.StartDate, datetime.min.time()),
-                "EndDate": OPEN_ACCOUNT_END,
-                "LoginPage": (body.LoginPage or "").strip() or None,
-            }
-        )
+            """), parameters)
+            conn.execute(text("""
+                INSERT INTO [usr].[Payee] ([idUsers], [idPayee], [PayeeType])
+                VALUES (:idUsers, :idAccount, 'ACCOUNT')
+            """), parameters)
     except IntegrityError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"The database rejected the account: {e.orig}")
 

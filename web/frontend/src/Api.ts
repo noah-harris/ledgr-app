@@ -42,6 +42,16 @@ export async function fetchApi(
 }
 
 /**
+ * The API's error message from a failed response: its `detail`, or the status when there isn't one.
+ */
+export async function apiError(res: Response): Promise<string> {
+  const detail = (await res.json().catch(() => null))?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return detail.map((d: { msg: string }) => d.msg).join("; ");
+  return `${res.status} ${res.statusText}`;
+}
+
+/**
  * fetchApi() for JSON GETs: throws on a non-ok response, so an error body is
  * never treated as data, and returns the parsed body.
  */

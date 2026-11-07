@@ -3,7 +3,7 @@ import type { ChangeEvent, FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Autocomplete, Box, Button, MenuItem, Stack, TextField, Typography } from "@mui/material";
-import { fetchApi, fetchJson } from "../../Api";
+import { apiError, fetchApi, fetchJson } from "../../Api";
 import { queryClient, queryKeys } from "../../query";
 import { useFiles } from "../../hooks";
 import { title } from "../../lib";
@@ -23,14 +23,6 @@ type Form = {
 };
 
 const EMPTY: Form = { idAccountType: "", idAccountSubType: "", organization: null, idCurrency: "", idImage: "", AccountName: "", StartDate: "", LoginPage: "" };
-
-// The API's error body, or the status when there isn't one
-async function errorOf(res: Response) {
-  const detail = (await res.json().catch(() => null))?.detail;
-  if (typeof detail === "string") return detail;
-  if (Array.isArray(detail)) return detail.map((d: { msg: string }) => d.msg).join("; ");
-  return `${res.status} ${res.statusText}`;
-}
 
 export default function CreateAccountPage() {
   const navigate = useNavigate();
@@ -70,7 +62,7 @@ export default function CreateAccountPage() {
       setUploading(true);
       try {
         const res = await fetchApi("/account/image", { method: "POST", body });
-        if (!res.ok) throw new Error(await errorOf(res));
+        if (!res.ok) throw new Error(await apiError(res));
         const { idFile } = await res.json();
         await queryClient.invalidateQueries({ queryKey: queryKeys.files });
         setForm((f) => ({ ...f, idImage: idFile }));
@@ -102,9 +94,10 @@ export default function CreateAccountPage() {
           LoginPage: form.LoginPage || null,
         }),
       });
-      if (!res.ok) throw new Error(await errorOf(res));
+      if (!res.ok) throw new Error(await apiError(res));
       const account: AccountView = await res.json();
       await queryClient.invalidateQueries({ queryKey: queryKeys.accounts });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.payees });
       navigate(`/accounts/${account.idAccount}`);
     } catch (e) {
       setError((e as Error).message);
