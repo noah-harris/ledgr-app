@@ -22,3 +22,52 @@ def get_account(idAccount:UUID, current_user:Users=Depends(get_current_user)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Account not found")
     else:
         return AccountView(**result[0])
+
+
+# Open accounts in the ledger all end on this date
+OPEN_ACCOUNT_END = datetime(2050, 12, 31, 23, 59, 59)
+
+
+@app.post("/account", status_code=201, response_model=AccountView)
+def create_account(body:AccountBody, current_user:Users=Depends(get_current_user)):
+    name = body.AccountName.strip()
+    if not name or len(name) > 200:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Account name must be 1 to 200 characters")
+
+    if body.idImage is not None:
+        image = exec(
+            statement="""
+                SELECT 1 FROM [usr].[File]
+                WHERE [idUsers] = :idUsers AND [idFile] = :idFile AND [AllowAccountImage] = 1
+            """,
+            database="ldr",
+            parameters={"idUsers": current_user.idUsers, "idFile": body.idImage}
+        )
+        if not image:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "That image isn't allowed as an account image")
+
+    id_account = uuid4()
+    try:
+        exec(
+            statement="""
+                INSERT INTO [usr].[Account] ([idUsers], [idAccount], [idAccountSubType], [idOrganization], [idCurrency], [idImage], [AccountName], [StartDate], [EndDate], [LoginPage])
+                VALUES (:idUsers, :idAccount, :idAccountSubType, :idOrganization, :idCurrency, :idImage, :AccountName, :StartDate, :EndDate, :LoginPage)
+            """,
+            database="ldr",
+            parameters={
+                "idUsers": current_user.idUsers,
+                "idAccount": id_account,
+                "idAccountSubType": body.idAccountSubType,
+                "idOrganization": body.idOrganization,
+                "idCurrency": body.idCurrency,
+                "idImage": body.idImage,
+                "AccountName": name,
+                "StartDate": datetime.combine(body.StartDate, datetime.min.time()),
+                "EndDate": OPEN_ACCOUNT_END,
+                "LoginPage": (body.LoginPage or "").strip() or None,
+            }
+        )
+    except IntegrityError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"The database rejected the account: {e.orig}")
+
+    return get_account(id_account, current_user)

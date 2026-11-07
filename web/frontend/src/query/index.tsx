@@ -14,5 +14,9 @@ export const queryKeys = {
   statementGaps: (idAccount: string) => ["accounts", idAccount, "statementGaps"],
   usedDocumentTags: ["documents", "documentTags", "used"],
   payees: ["payees"],
+  accountTypes: ["accountTypes"],
+  accountSubtypes: ["accountSubtypes"],
+  organizations: ["organizations"],
+  currencies: ["currencies"],
   transactionTypes: ["transactionTypes"],
 } as const;

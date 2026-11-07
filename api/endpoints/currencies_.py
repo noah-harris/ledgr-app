@@ -6,7 +6,7 @@ def get_currencies(current_user:Users=Depends(get_current_user)):
     result = exec(
         statement="""
             SELECT *
-            FROM [usr].[Currency]
+            FROM [dim].[Currency]
         """,
         database="ldr"
     )

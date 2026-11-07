@@ -8,7 +8,7 @@ const links: NavLink[] = [
     to: "/accounts", 
     label: "Accounts", 
     children: [
-      { to: "/statement/loader", label: "Statement Loader…" }
+      { to: "/account/create", label: "Create…" }
     ]
   },
   {

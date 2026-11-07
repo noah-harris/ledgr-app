@@ -15,6 +15,7 @@ import File from "./pages/File/File";
 import NotFound from "./pages/NotFound";
 import DocumentsSearchPage from "./pages/Document/DocumentSearchPage";
 import AccountDetailPage from "./pages/Account/AccountDetailPage";
+import CreateAccountPage from "./pages/Account/CreateAccountPage";
 import TagUntaggedDocumentsToolPage from "./pages/Document/TagUntaggedDocumentsToolPage";
 
 function RequireAuth() {
@@ -32,6 +33,7 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/accounts" element={<AccountPage />} />
           <Route path="/accounts/:idAccount" element={<AccountDetailPage />} />
+          <Route path="/account/create" element={<CreateAccountPage />} />
           <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/documents/search" element={<DocumentsSearchPage />} />
           <Route path="/documents/untagged" element={<TagUntaggedDocumentsToolPage />} />
