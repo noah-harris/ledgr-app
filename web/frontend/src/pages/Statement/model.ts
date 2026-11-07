@@ -1,5 +1,6 @@
 export const OUTPUT_COLUMNS = ["TransactionDate", "PostDate", "Description", "Amount"];
 export const COLUMN_TYPES = [...OUTPUT_COLUMNS, "Other"];
+export const ENTRY_COLUMNS = ["TransactionType", "Payee"];
 export const AREA_COLORS = ["#1f6feb", "#8250df", "#0f7b6c", "#bf3989", "#9a6700", "#cf222e"];
 export const BOX_LABELS: Record<string, string> = {
   statement_date: "Statement date",
@@ -63,6 +64,22 @@ export type ExtractResult = {
   areas: Record<string, AreaInfo>;
   preview_page: number;
 };
+
+// The one name that appears in the text as whole words, or "" when none or several do.
+// Whole words matter: "Shell" shouldn't match "SHELLY'S", and short names would match almost anything.
+export function soleNameIn(text: string, names: string[]) {
+  const isWordChar = (c: string | undefined) => !!c && /[a-z0-9]/.test(c);
+  const haystack = text.toLowerCase();
+  const found = names.filter((name) => {
+    const needle = name.trim().toLowerCase();
+    if (!needle) return false;
+    for (let i = haystack.indexOf(needle); i !== -1; i = haystack.indexOf(needle, i + 1)) {
+      if (!isWordChar(haystack[i - 1]) && !isWordChar(haystack[i + needle.length])) return true;
+    }
+    return false;
+  });
+  return found.length === 1 ? found[0] : "";
+}
 
 // Same rules as the server: "all", "1-3", "2-", "1,3"
 export function parsePages(spec: string, n: number) {

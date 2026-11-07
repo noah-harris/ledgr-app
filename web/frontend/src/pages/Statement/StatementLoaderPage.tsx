@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties } from "react";
-import { fetchApi } from "../../Api";
-import type { StatementLayout, StatementLayoutTransform, StatementTransform } from "../../types";
+import { Autocomplete, TextField, createFilterOptions } from "@mui/material";
+import { useQuery } from "@tanstack/react-query";
+import { fetchApi, fetchJson } from "../../Api";
+import { queryClient, queryKeys } from "../../query";
+import type { PayeeView, StatementLayout, StatementLayoutTransform, StatementTransform, TransactionType } from "../../types";
 import StatementEditor from "./StatementEditor";
-import { AREA_COLORS, BOX_LABELS, COLUMN_TYPES, OUTPUT_COLUMNS, otherName, parsePages, removeDivider } from "./model";
+import { AREA_COLORS, BOX_LABELS, COLUMN_TYPES, ENTRY_COLUMNS, OUTPUT_COLUMNS, otherName, parsePages, removeDivider, soleNameIn } from "./model";
 import type { Area, Doc, ExtractResult, Highlight, Layout, LayoutDefinition, LayoutTransform, Rect, Selection, Transform, TransactionRecord } from "./model";
 import "./StatementLoader.css";
 import useStatement from "../../hooks/useStatement";
+import useUser from "../../hooks/useUser";
 
 const STATEMENT_FIELDS = [
   ["statement_date", "date"],
@@ -27,6 +31,9 @@ const NEW_CODE = `def transform(value, row, stmt):
 const TABS = [["statement", "Statement"], ["areas", "OCR areas"], ["transforms", "Transforms"], ["transactions", "Transactions"]];
 
 const LOADER = "/statement/loader";
+const NO_PAYEES: PayeeView[] = [];
+const NO_TYPES: TransactionType[] = [];
+const DEFAULT_WITHDRAW_TYPE = "PROVIDE PAYMENT";
 
 type LayoutResponse = { Layout: StatementLayout; Transforms: StatementLayoutTransform[] };
 type ApiOptions = { method?: string; body?: unknown; signal?: AbortSignal; params?: Record<string, string | number> };
@@ -35,6 +42,7 @@ const newId = () => Math.random().toString(36).slice(2, 10);
 const definitionOf = (l: Layout): LayoutDefinition => ({ date_fmt: l.date_fmt, drop_regex: l.drop_regex, areas: l.areas, boxes: l.boxes });
 const snapshot = (l: Layout) => JSON.stringify({ name: l.name, ...definitionOf(l), transforms: l.transforms });
 const message = (e: unknown) => (e as Error).message;
+const rowCount = (n: number) => `${n} row${n === 1 ? "" : "s"}`;
 const toTransform = (t: StatementTransform): Transform => ({ id: t.idStatementTransform, name: t.TransformName, target: t.TargetColumn, code: t.Code });
 const transformBody = ({ name, target, code }: Omit<Transform, "id">) => ({ TransformName: name, TargetColumn: target, Code: code });
 
@@ -72,11 +80,87 @@ function CodeArea({ value, onChange }: { value: string; onChange: (value: string
   );
 }
 
+type EntryComboProps = {
+  rowKey: string;
+  column: string;
+  value: string;
+  options: string[];
+  seen: boolean;
+  onPick: (rowKey: string, column: string, value: string) => void;
+  onSeen: (rowKey: string, column: string) => void;
+};
+
+const filterEntries = createFilterOptions<string>();
+
+// Memoized because a statement can put over a hundred of these on the page
+const EntryCombo = memo(function EntryCombo({ rowKey, column, value, options, seen, onPick, onSeen }: EntryComboProps) {
+  // The list stays open for the value it opened on, so a commit from typing closes it like a click does
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  // Waits a tick so the pick has rendered before this box loses focus
+  const moveDown = () => setTimeout(() => {
+    const cell = root.current?.closest("td");
+    const input = cell?.parentElement?.nextElementSibling?.children[cell.cellIndex].querySelector("input");
+    input?.focus();
+    input?.select();
+  });
+  return (
+    <Autocomplete
+      ref={root}
+      className={seen ? "combo" : "combo unseen"}
+      title={value}
+      size="small"
+      options={options}
+      value={value || null}
+      filterOptions={filterEntries}
+      open={openFor === value}
+      onOpen={() => setOpenFor(value)}
+      onClose={(_, reason) => {
+        setOpenFor(null);
+        if (reason === "selectOption") moveDown();
+      }}
+      autoHighlight
+      selectOnFocus
+      handleHomeEndKeys
+      onFocus={() => {
+        if (value) onSeen(rowKey, column);
+      }}
+      onKeyDown={(event) => {
+        // Enter on a filled box accepts it, so a column can be walked past values that are already right
+        if (event.key === "Enter" && value && openFor !== value) moveDown();
+      }}
+      onChange={(_, picked) => onPick(rowKey, column, picked ?? "")}
+      onInputChange={(event, text, reason) => {
+        // Only added text commits, or backspacing into a committed value would put it straight back
+        if (reason !== "input" || (event.nativeEvent as InputEvent).inputType?.startsWith("delete")) return;
+        const left = filterEntries(options, { inputValue: text, getOptionLabel: (option) => option });
+        if (left.length === 1) {
+          onPick(rowKey, column, left[0]);
+          moveDown();
+        }
+      }}
+      slotProps={{ popper: { placement: "bottom-start", sx: { minWidth: 300 } }, listbox: { sx: { fontSize: 13 } } }}
+      renderInput={(params) => <TextField {...params} placeholder="Search…" slotProps={{ ...params.slotProps, htmlInput: { ...params.slotProps.htmlInput, "aria-label": column } }} />}
+    />
+  );
+});
+
 export default function StatementLoaderPage() {
   const { statementUnenteredFiles: files } = useStatement();
   const pdfs = useMemo(() => files
     .filter((f) => f.FileExtension.toLowerCase() === "pdf" && !f.isJunk)
     .sort((a, b) => Number(b.AllowStatementImage) - Number(a.AllowStatementImage) || a.FileName.localeCompare(b.FileName)), [files]);
+  const { accounts } = useUser();
+  const { data: payees = NO_PAYEES } = useQuery({ queryKey: queryKeys.payees, queryFn: () => fetchJson<PayeeView[]>("/payees") });
+  const { data: transactionTypes = NO_TYPES } = useQuery({ queryKey: queryKeys.transactionTypes, queryFn: () => fetchJson<TransactionType[]>("/transaction/types") });
+  const payeeByName = useMemo(() => new Map(payees.filter((p) => p.PayeeName?.trim()).map((p) => [p.PayeeName!, p])), [payees]);
+  const typeByName = useMemo(() => new Map(transactionTypes.map((t) => [t.TransactionTypeName?.trim() ?? "", t])), [transactionTypes]);
+  const payeeNames = useMemo(() => [...payeeByName.keys()], [payeeByName]);
+  // A negative amount can only be a deposit and a positive one a withdrawal. Sign -1 is DEPOSIT, 1 is WITHDRAW
+  const typeNamesBySign = useMemo<Record<number, string[]>>(() => {
+    const names = [...typeByName.keys()];
+    return { [-1]: names.filter((n) => typeByName.get(n)?.Sign === -1), 0: names, 1: names.filter((n) => typeByName.get(n)?.Sign === 1) };
+  }, [typeByName]);
   const [doc, setDoc] = useState<Doc | null>(null);
   const [imgUrl, setImgUrl] = useState("");
   const [pageNo, setPageNo] = useState(1);
@@ -89,6 +173,17 @@ export default function StatementLoaderPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [result, setResult] = useState<ExtractResult | null>(null);
+  const [resultPayload, setResultPayload] = useState("");
+  const [entries, setEntries] = useState<Record<string, Record<string, string>>>({});
+  const [seenEntries, setSeenEntries] = useState<ReadonlySet<string>>(new Set());
+  const markSeen = useCallback((rowKey: string, column: string) => setSeenEntries((seen) => (seen.has(`${rowKey}|${column}`) ? seen : new Set(seen).add(`${rowKey}|${column}`))), []);
+  const pickEntry = useCallback((rowKey: string, column: string, value: string) => {
+    setEntries((all) => ({ ...all, [rowKey]: { ...all[rowKey], [column]: value } }));
+    if (value) markSeen(rowKey, column); // picking happens in the focused box, so this counts as a visit
+  }, [markSeen]);
+  const [idAccount, setIdAccount] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [tool, setTool] = useState("select");
@@ -142,6 +237,10 @@ export default function StatementLoaderPage() {
     });
   const filled = new Set(activeTransforms.map((t) => t.target)); // columns a running transform supplies
   const payload = JSON.stringify({ layout: definitionOf(layout), overrides, transforms: activeTransforms, preview_page: pageNo });
+  const autoPayees = useMemo(() => {
+    const descriptions = new Set((result?.records || []).map((r) => String(r.Description ?? "")));
+    return new Map([...descriptions].map((d) => [d, soleNameIn(d, payeeNames)]));
+  }, [result, payeeNames]);
 
   // Re-run extraction on every change, debounced so dragging stays smooth
   useEffect(() => {
@@ -151,6 +250,7 @@ export default function StatementLoaderPage() {
       setBusy(true);
       try {
         setResult(await api<ExtractResult>("/pdf/extract", { method: "POST", body: payload, signal: ctrl.signal, params: { idFile: doc.id } }));
+        setResultPayload(payload);
         setError("");
       } catch (e) {
         if ((e as Error).name !== "AbortError") setError(message(e));
@@ -196,18 +296,26 @@ export default function StatementLoaderPage() {
     });
   }
 
+  // The layout stays, so a tuned layout applies straight to the next statement
+  function resetStatement() {
+    setPageNo(1);
+    setResult(null);
+    setOverrides({});
+    setEntries({});
+    setSeenEntries(new Set());
+    setIdAccount("");
+    setHighlight(null);
+    setSelected(null);
+    setError("");
+  }
+
   async function openPdf(idFile: string) {
     if (!idFile) return;
     try {
       const d = await api<Doc>("/pdf", { params: { idFile } });
-      // The layout stays, so a tuned layout applies straight to the next statement
       setDoc(d);
-      setPageNo(1);
-      setResult(null);
-      setOverrides({});
-      setHighlight(null);
-      setSelected(null);
-      setError("");
+      resetStatement();
+      setNotice("");
     } catch (err) {
       setError(message(err));
     }
@@ -372,7 +480,8 @@ export default function StatementLoaderPage() {
 
   function downloadCsv(records: TransactionRecord[]) {
     const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-    const lines = [OUTPUT_COLUMNS.join(","), ...records.map((r) => OUTPUT_COLUMNS.map((c) => esc(String(r[c] ?? ""))).join(","))];
+    const columns = [...OUTPUT_COLUMNS, ...ENTRY_COLUMNS];
+    const lines = [columns.join(","), ...records.map((r) => columns.map((c) => esc(String(r[c] ?? ""))).join(","))];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
     a.download = `${(pdfs.find((f) => f.idFile === doc?.id)?.FileName || "statement")}_transactions.csv`;
@@ -387,9 +496,83 @@ export default function StatementLoaderPage() {
     hline: "Click inside an area to add a row line.",
   };
   const hint = tool.startsWith("box:") ? `Drag on the page to draw the ${BOX_LABELS[tool.slice(4)]} box.` : hints[tool];
-  const records = result?.records || [];
+  // Rows are matched to what was picked by their raw text, so entries survive re-extraction.
+  // A pick wins over an auto-filled value, and clearing one leaves it blank.
+  const seen = new Map<string, number>();
+  const records: (TransactionRecord & { key: string; typeNames: string[] })[] = (result?.records || []).map((r) => {
+    const n = (seen.get(r.source) ?? 0) + 1;
+    seen.set(r.source, n);
+    const key = `${r.source}#${n}`;
+    const entry = entries[key] ?? {};
+    const sign = Math.sign(Number(r.Amount));
+    const typeNames = typeNamesBySign[sign] ?? typeNamesBySign[0];
+    const type = entry.TransactionType ?? (sign === 1 ? DEFAULT_WITHDRAW_TYPE : "");
+    return {
+      ...r,
+      key,
+      typeNames,
+      TransactionType: typeNames.includes(type) ? type : "", // the amount's sign can change after a pick
+      Payee: entry.Payee ?? autoPayees.get(String(r.Description ?? "")) ?? "",
+    };
+  });
   const problemCount = records.filter((r) => r.problems.length).length;
   const multiArea = layout.areas.length > 1;
+
+  // --- Saving ---
+
+  const account = accounts.find((a) => a.idAccount === idAccount);
+  const typeOf = (r: TransactionRecord) => typeByName.get(String(r.TransactionType ?? ""));
+  const payeeOf = (r: TransactionRecord) => payeeByName.get(String(r.Payee ?? ""));
+  const needType = records.filter((r) => !typeOf(r)).length;
+  const needPayee = records.filter((r) => !payeeOf(r)).length;
+  // A box that was visited and then cleared needs another visit
+  const isSeen = (r: (typeof records)[number], col: string) => !!r[col] && seenEntries.has(`${r.key}|${col}`);
+  const unseen = records.flatMap((r) => ENTRY_COLUMNS.filter((col) => !isSeen(r, col))).length;
+  const saveBlockers = [
+    !doc && "Open a statement PDF.",
+    doc && (!result || resultPayload !== payload) && "Waiting for the latest extraction.",
+    result && result.status !== "PASS" && "Every check above has to pass.",
+    !account && "Pick the account.",
+    needType > 0 && `TransactionType is missing on ${rowCount(needType)}.`,
+    needPayee > 0 && `Payee is missing on ${rowCount(needPayee)}.`,
+    unseen > 0 && `Tab through the shaded boxes (${unseen} left).`,
+  ].filter((b): b is string => !!b);
+
+  async function saveStatement() {
+    const value = (field: string) => result?.statement[field].value;
+    setSaving(true);
+    try {
+      await api("/save", {
+        method: "POST",
+        body: {
+          idFile: doc?.id,
+          idAccount,
+          StatementDate: value("statement_date"),
+          StartDate: value("start_date"),
+          EndDate: value("end_date"),
+          StartBalance: value("start_balance"),
+          EndBalance: value("end_balance"),
+          Transactions: records.map((r) => ({
+            TransactionDate: r.TransactionDate,
+            PostDate: r.PostDate,
+            Amount: r.Amount,
+            StatementText: r.Description,
+            idTransactionType: typeOf(r)?.idTransactionType,
+            idPayee: payeeOf(r)?.idPayee,
+          })),
+        },
+      });
+      queryClient.invalidateQueries({ queryKey: queryKeys.statementUnenteredFiles });
+      queryClient.invalidateQueries({ queryKey: queryKeys.account(idAccount) });
+      setNotice(`Saved the statement and ${records.length} transactions to ${account?.OrganizationName} ${account?.AccountName}.`);
+      setDoc(null);
+      resetStatement();
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <div className="statement-loader">
@@ -426,8 +609,14 @@ export default function StatementLoaderPage() {
           <button onClick={() => setError("")}>×</button>
         </div>
       )}
+      {notice && (
+        <div className="notice">
+          {notice}
+          <button onClick={() => setNotice("")}>×</button>
+        </div>
+      )}
 
-      <main className="layout">
+      <main className={tab === "transactions" ? "layout wide-side" : "layout"}>
         <section className="canvas">
           {!doc && <p className="empty">Open a statement PDF to start. Upload it under Files first.</p>}
           {doc && (
@@ -727,24 +916,27 @@ export default function StatementLoaderPage() {
           )}
 
           {tab === "transactions" && (
-            <div className="panel">
+            <>
+            <div className="panel tx-panel">
               <div className="tx-head">
                 <label className="check"><input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Only rows with problems</label>
                 <span className="spacer" />
                 <button disabled={!records.length} onClick={() => downloadCsv(records)}>Download CSV</button>
               </div>
-              <p className="muted small">Click a row to see where it came from on the page. Hover for its raw cells.</p>
+              <p className="muted small">Click a row to see where it came from on the page. Hover for its raw cells. A box stays shaded until you've been in it with a value selected, and none can be shaded when saving. Enter accepts a filled box and moves down.</p>
               <div className="table-wrap">
                 <table className="tx">
                   <thead>
                     <tr>
-                      <th>#</th>
-                      <th>Pg</th>
-                      {multiArea && <th>Area</th>}
-                      <th title="TransactionDate">Trans date</th>
-                      <th title="PostDate">Post date</th>
+                      <th className="c-n">#</th>
+                      <th className="c-n">Pg</th>
+                      {multiArea && <th className="c-area">Area</th>}
+                      <th className="c-date" title="TransactionDate">Trans date</th>
+                      <th className="c-date" title="PostDate">Post date</th>
                       <th>Description</th>
-                      <th>Amount</th>
+                      <th className="c-amount">Amount</th>
+                      <th className="c-entry">TransactionType</th>
+                      <th className="c-entry">Payee</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -766,6 +958,19 @@ export default function StatementLoaderPage() {
                           <td>{String(r.PostDate ?? "")}</td>
                           <td className="desc">{String(r.Description ?? "")}</td>
                           <td className="num">{String(r.Amount ?? "")}</td>
+                          {ENTRY_COLUMNS.map((col) => (
+                            <td key={col} onClick={(e) => e.stopPropagation()}>
+                              <EntryCombo
+                                rowKey={r.key}
+                                column={col}
+                                value={String(r[col] ?? "")}
+                                options={col === "Payee" ? payeeNames : r.typeNames}
+                                seen={isSeen(r, col)}
+                                onPick={pickEntry}
+                                onSeen={markSeen}
+                              />
+                            </td>
+                          ))}
                         </tr>
                       )
                     )}
@@ -773,6 +978,18 @@ export default function StatementLoaderPage() {
                 </table>
               </div>
             </div>
+            <div className="panel save-panel">
+              <div className="save-row">
+                <b>Save to</b>
+                <select value={idAccount} title="Account" onChange={(e) => setIdAccount(e.target.value)}>
+                  <option value="">Pick an account…</option>
+                  {accounts.map((a) => <option key={a.idAccount} value={a.idAccount}>{a.OrganizationName} {a.AccountName}</option>)}
+                </select>
+                <button className="primary" disabled={saving || saveBlockers.length > 0} onClick={saveStatement}>{saving ? "Saving…" : "Save statement"}</button>
+              </div>
+              {saveBlockers.length > 0 && <div className="err-text">{saveBlockers.join(" ")}</div>}
+            </div>
+            </>
           )}
         </aside>
       </main>

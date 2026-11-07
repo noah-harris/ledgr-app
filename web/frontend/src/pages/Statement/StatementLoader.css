@@ -42,8 +42,14 @@
 
   .error { display: flex; align-items: center; gap: 10px; background: #fdecea; color: var(--bad); padding: 8px 16px; border-bottom: 1px solid #f5c2bd; }
   .error button { margin-left: auto; padding: 0 8px; }
+  .notice { display: flex; align-items: center; gap: 10px; background: #e7f5ec; color: var(--ok); padding: 8px 16px; border-bottom: 1px solid #b7e0c4; }
+  .notice button { margin-left: auto; padding: 0 8px; }
 
-  .layout { display: grid; grid-template-columns: 1fr 520px; height: calc(100vh - 165px); min-height: 600px; }
+  /* 212px is the app header, nav, footer and this page's top bar, so the window itself doesn't scroll */
+  .layout { display: grid; grid-template-columns: 1fr 520px; height: calc(100vh - 212px); min-height: 420px; }
+  .layout.wide-side { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); }
+  .layout.wide-side .side { display: flex; flex-direction: column; }
+  .layout.wide-side .side > * { flex: none; }
   .canvas { overflow: auto; padding: 12px 16px 60px; }
   .side { overflow: auto; border-left: 1px solid var(--border); background: var(--bg); padding: 12px; }
   .empty { color: var(--muted); margin-top: 40px; text-align: center; }
@@ -169,14 +175,30 @@
   pre.printed { background: #1c2430; color: #e6edf3; border-radius: 6px; padding: 8px; font-size: 12px; max-height: 160px; overflow: auto; margin: 4px 0 0; }
 
   .tx-head { display: flex; align-items: center; gap: 8px; }
-  .table-wrap { overflow: auto; max-height: calc(100vh - 490px); border: 1px solid var(--border); border-radius: 6px; }
-  table.tx { border-collapse: collapse; width: 100%; font-size: 12.5px; }
-  table.tx th, table.tx td { padding: 4px 6px; border-bottom: 1px solid #eef0f3; text-align: left; white-space: nowrap; }
+  .layout.wide-side .side > .tx-panel { flex: 1 0 230px; min-height: 0; display: flex; flex-direction: column; }
+  .table-wrap { flex: 1; min-height: 0; overflow: hidden auto; border: 1px solid var(--border); border-radius: 6px; }
+  .save-panel { margin-bottom: 0; }
+  .save-row { display: flex; align-items: center; gap: 10px; }
+  .save-row select { flex: 1; min-width: 0; }
+  table.tx { border-collapse: collapse; table-layout: fixed; width: 100%; font-size: 12.5px; }
+  table.tx th, table.tx td { padding: 4px 6px; border-bottom: 1px solid #eef0f3; text-align: left; white-space: nowrap; overflow: hidden; }
   table.tx th { position: sticky; top: 0; background: #f3f5f8; white-space: normal; }
-  table.tx td.desc { white-space: normal; min-width: 140px; }
+  table.tx td.desc { white-space: normal; overflow-wrap: anywhere; }
   table.tx td.num { text-align: right; font-variant-numeric: tabular-nums; }
   table.tx tbody tr { cursor: pointer; }
   table.tx tbody tr:hover { background: #f6f8fb; }
   table.tx tr.bad td { background: #fdecea; }
   table.tx tr.hl td { background: #fff3d6; }
+  table.tx th.c-n { width: 36px; }
+  table.tx th.c-area { width: 72px; }
+  table.tx th.c-date { width: 88px; }
+  table.tx th.c-amount { width: 82px; }
+  table.tx th.c-entry { width: 24%; }
+
+  /* The clear button only takes up room while it's showing, so long names fit the rest of the time */
+  .combo .MuiInputBase-root { padding: 0 24px 0 6px !important; font-size: 12.5px; background: #fff; }
+  .combo:hover .MuiInputBase-root, .combo .MuiInputBase-root.Mui-focused { padding-right: 46px !important; }
+  .combo .MuiAutocomplete-input.MuiInputBase-input { border: none; border-radius: 0; background: transparent; padding: 2px 0 !important; height: 20px; min-width: 0; }
+  .combo .MuiAutocomplete-endAdornment button { border: none; border-radius: 50%; background: none; padding: 1px; }
+  .combo.unseen .MuiInputBase-root { background: #fff3d6; }
 }

@@ -1,3 +1,5 @@
+from datetime import date
+from decimal import Decimal
 from uuid import UUID
 from pydantic import BaseModel
 
@@ -37,3 +39,23 @@ class StatementLayoutBody(BaseModel):
     LayoutName: str
     Definition: dict
     Transforms: list[StatementLayoutTransformBody] = []
+
+
+class StatementLoaderTransaction(BaseModel):
+    TransactionDate: date
+    PostDate: date
+    Amount: Decimal
+    StatementText: str
+    idTransactionType: UUID
+    idPayee: UUID
+
+
+class StatementLoaderSave(BaseModel):
+    idFile: UUID
+    idAccount: UUID
+    StatementDate: date
+    StartDate: date
+    EndDate: date
+    StartBalance: Decimal
+    EndBalance: Decimal
+    Transactions: list[StatementLoaderTransaction]

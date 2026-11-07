@@ -446,6 +446,8 @@ def extract(pdf, layout, overrides, transforms, preview_page):
                 rec[col] = d.isoformat() if d else s
                 if err:
                     probs.append(f"{col}: {err}")
+        if not probs and rec["TransactionDate"] > rec["PostDate"]:
+            probs.append("TransactionDate: after PostDate")
         kind, s = vals.get("Amount", ["none", ""])
         try:
             a = Decimal(s) if kind in ("decimal", "int") else (to_amount(s) if s.strip() else None)
@@ -461,10 +463,14 @@ def extract(pdf, layout, overrides, transforms, preview_page):
             a = q if q == a else a
             rec["Amount"] = str(a)
             total += a
+            if a == 0:
+                probs.append("Amount: zero")
         kind, s = vals.get("Description", ["none", ""])
         rec["Description"] = s
         if not s.strip():
             probs.append("Description: missing")
+        elif len(s.strip()) > 200:
+            probs.append("Description: over 200 characters")
         rec["problems"] = probs
         n_problems += bool(probs)
 
