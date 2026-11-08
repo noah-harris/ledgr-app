@@ -87,13 +87,14 @@ type EntryComboProps = {
   options: string[];
   seen: boolean;
   onPick: (rowKey: string, column: string, value: string) => void;
+  onOpenList?: () => void;
   onSeen: (rowKey: string, column: string) => void;
 };
 
 const filterEntries = createFilterOptions<string>();
 
 // Memoized because a statement can put over a hundred of these on the page
-const EntryCombo = memo(function EntryCombo({ rowKey, column, value, options, seen, onPick, onSeen }: EntryComboProps) {
+const EntryCombo = memo(function EntryCombo({ rowKey, column, value, options, seen, onPick, onSeen, onOpenList }: EntryComboProps) {
   // The list stays open for the value it opened on, so a commit from typing closes it like a click does
   const [openFor, setOpenFor] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -114,7 +115,10 @@ const EntryCombo = memo(function EntryCombo({ rowKey, column, value, options, se
       value={value || null}
       filterOptions={filterEntries}
       open={openFor === value}
-      onOpen={() => setOpenFor(value)}
+      onOpen={() => {
+        setOpenFor(value);
+        onOpenList?.();
+      }}
       onClose={(_, reason) => {
         setOpenFor(null);
         if (reason === "selectOption") moveDown();
@@ -151,7 +155,9 @@ export default function StatementLoaderPage() {
     .filter((f) => f.FileExtension.toLowerCase() === "pdf" && !f.isJunk)
     .sort((a, b) => Number(b.AllowStatementImage) - Number(a.AllowStatementImage) || a.FileName.localeCompare(b.FileName)), [files]);
   const { accounts } = useUser();
-  const { data: payees = NO_PAYEES } = useQuery({ queryKey: queryKeys.payees, queryFn: () => fetchJson<PayeeView[]>("/payees") });
+  const { data: payees = NO_PAYEES, refetch: refetchPayees } = useQuery({ queryKey: queryKeys.payees, queryFn: () => fetchJson<PayeeView[]>("/payees") });
+  // Reloaded whenever a Payee list opens, so one created in another tab shows up without a page refresh
+  const refreshPayees = useCallback(() => void refetchPayees(), [refetchPayees]);
   const { data: transactionTypes = NO_TYPES } = useQuery({ queryKey: queryKeys.transactionTypes, queryFn: () => fetchJson<TransactionType[]>("/transaction/types") });
   const payeeByName = useMemo(() => new Map(payees.filter((p) => p.PayeeName?.trim()).map((p) => [p.PayeeName!, p])), [payees]);
   const typeByName = useMemo(() => new Map(transactionTypes.map((t) => [t.TransactionTypeName?.trim() ?? "", t])), [transactionTypes]);
@@ -967,6 +973,7 @@ export default function StatementLoaderPage() {
                                 options={col === "Payee" ? payeeNames : r.typeNames}
                                 seen={isSeen(r, col)}
                                 onPick={pickEntry}
+                                onOpenList={col === "Payee" ? refreshPayees : undefined}
                                 onSeen={markSeen}
                               />
                             </td>

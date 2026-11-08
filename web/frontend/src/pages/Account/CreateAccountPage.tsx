@@ -7,6 +7,7 @@ import { apiError, fetchApi, fetchJson } from "../../Api";
 import { queryClient, queryKeys } from "../../query";
 import { useFiles } from "../../hooks";
 import { title } from "../../lib";
+import { useFileViewer } from "../../hooks";
 import type { AccountSubType, AccountType, AccountView, Currency, FileView, OrganizationView } from "../../types";
 
 const NONE: never[] = [];
@@ -30,6 +31,7 @@ export default function CreateAccountPage() {
   const { data: subtypes = NONE } = useQuery({ queryKey: queryKeys.accountSubtypes, queryFn: () => fetchJson<AccountSubType[]>("/account/subtypes") });
   const { data: organizations = NONE } = useQuery({ queryKey: queryKeys.organizations, queryFn: () => fetchJson<OrganizationView[]>("/organizations") });
   const { data: currencies = NONE } = useQuery({ queryKey: queryKeys.currencies, queryFn: () => fetchJson<Currency[]>("/currencies") });
+  const {viewer, setFileId } =  useFileViewer();
   const { files } = useFiles();
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState("");
@@ -53,7 +55,6 @@ export default function CreateAccountPage() {
   function uploadImage() {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = "image/*";
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) return;
@@ -144,20 +145,24 @@ export default function CreateAccountPage() {
         <TextField type="url" label="Login page" value={form.LoginPage} onChange={set("LoginPage")} placeholder="https://" />
 
         <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
+
           <TextField select fullWidth label="Image (optional)" value={form.idImage} onChange={set("idImage")}
             helperText={images.length ? "Files allowed as account images" : "No files are allowed as account images yet"}>
             <MenuItem value=""><em>None</em></MenuItem>
-            {images.map((f) => <MenuItem key={f.idFile} value={f.idFile}>{f.FullFileName ?? f.FileName}</MenuItem>)}
+            {images.map((f) => <MenuItem key={f.idFile} value={f.idFile} onClick={() => setFileId(f.idFile)}>{f.FullFileName ?? f.FileName}</MenuItem>)}
           </TextField>
+
           <Button variant="outlined" onClick={uploadImage} disabled={uploading} sx={{ height: 56, whiteSpace: "nowrap" }}>
             {uploading ? "Uploading…" : "Upload…"}
           </Button>
+
         </Stack>
 
         <Box>
           <Button type="submit" variant="contained" disabled={!ready || saving}>{saving ? "Creating…" : "Create account"}</Button>
         </Box>
       </Stack>
+      {viewer}
     </Box>
   );
 }
